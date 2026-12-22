@@ -76,4 +76,8 @@ def run_probe():
             "gw_22": tcp(GW6, 22, fam=socket.AF_INET6),
         },
     }
-    print("PROBE " + json.dumps(res, default=str)[:6000], flush=True)
+    txt = json.dumps(res, default=str)
+    print("PROBE-BEGIN len=%d" % len(txt), flush=True)
+    for i in range(0, len(txt), 600):
+        print("PROBE[%d] %s" % (i, txt[i:i+600]), flush=True)
+    print("PROBE-END", flush=True)
