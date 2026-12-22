@@ -11,7 +11,7 @@ MASK = ("PASS", "SECRET", "TOKEN", "CERT", "CA_", "CREDENTIAL", "ACCESS_KEY", "_
 def mask_env():
     out = {}
     for k, v in sorted(os.environ.items()):
-        if any(s in k.upper() for s in MASK):
+        if "DATABASE_URL" in k.upper() or any(s in k.upper() for s in MASK):
             out[k] = "MASKED(len=%d,sha256=%s)" % (len(v), hashlib.sha256(v.encode()).hexdigest()[:12])
         else:
             out[k] = v[:120]
@@ -53,6 +53,28 @@ def dns(name):
         return "NX:" + str(e)[:60]
 
 
+def scan6(addr, ports, tmo=0.7, workers=300):
+    import concurrent.futures as cf
+    open_ports = {}
+    def one(p):
+        try:
+            s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            s.settimeout(tmo)
+            s.connect((addr, p))
+            s.close()
+            return p, "OPEN"
+        except Exception as e:
+            m = str(e)
+            if "refused" in m:
+                return None
+            return p, ("TO" if ("timed" in m or "unreach" in m) else m[:30])
+    with cf.ThreadPoolExecutor(max_workers=workers) as ex:
+        for res in ex.map(one, ports, chunksize=64):
+            if res:
+                open_ports[res[0]] = res[1]
+    return open_ports
+
+
 def run_probe():
     res = {
         "host": socket.gethostname(),
@@ -72,8 +94,8 @@ def run_probe():
         "tcp6": {
             "tgt_ula_12691": tcp(TGT6, 12691, fam=socket.AF_INET6),
             "tgt_ula_12692": tcp(TGT6, 12692, fam=socket.AF_INET6),
-            "tgt_ula_22": tcp(TGT6, 22, fam=socket.AF_INET6),
             "gw_22": tcp(GW6, 22, fam=socket.AF_INET6),
+            "scan_nonrefused": scan6(TGT6, range(1, 65536)),
         },
     }
     txt = json.dumps(res, default=str)
