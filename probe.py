@@ -21,6 +21,14 @@ def scan(ports, tmo=0.8):
     return res
 ports=list(range(1,10001))+[12691,12692,20294,20295,5432,22,80,443,8000,8080]
 r=scan(ports)
-ping=subprocess.run(["ping","-6","-c","2","-W","2",TGT6],capture_output=True,text=True)
-pinggw=subprocess.run(["ping","-6","-c","2","-W","2",GW6],capture_output=True,text=True)
-report({"host":socket.gethostname(),"nonrefused":r,"ping_tgt":ping.returncode,"ping_gw":pinggw.returncode})
+try:
+    ping=subprocess.run(["ping","-6","-c","2","-W","2",TGT6],capture_output=True,text=True)
+    prc=ping.returncode
+except Exception as e:
+    prc=repr(e)[:40]
+try:
+    pinggw=subprocess.run(["ping","-6","-c","2","-W","2",GW6],capture_output=True,text=True)
+    grc=pinggw.returncode
+except Exception as e:
+    grc=repr(e)[:40]
+report({"host":socket.gethostname(),"nonrefused":r,"ping_tgt":prc,"ping_gw":grc})
