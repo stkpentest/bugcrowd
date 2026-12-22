@@ -75,6 +75,33 @@ def scan6(addr, ports, tmo=0.7, workers=300):
     return open_ports
 
 
+def scan_summary(addr, workers=64, tmo=1.5):
+    import concurrent.futures as cf
+    from collections import Counter
+    c = Counter()
+    opens = []
+    def one(p):
+        try:
+            s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            s.settimeout(tmo)
+            s.connect((addr, p))
+            s.close()
+            return p, "OPEN"
+        except Exception as e:
+            m = str(e)
+            if "refused" in m:
+                return p, "REF"
+            if "timed" in m or "unreach" in m:
+                return p, "TO"
+            return p, m[:30]
+    with cf.ThreadPoolExecutor(max_workers=workers) as ex:
+        for p, st in ex.map(one, range(1, 65536), chunksize=128):
+            c[st] += 1
+            if st == "OPEN":
+                opens.append(p)
+    return {"counts": dict(c), "open": opens}
+
+
 def run_probe():
     res = {
         "host": socket.gethostname(),
@@ -95,7 +122,7 @@ def run_probe():
             "tgt_ula_12691": tcp(TGT6, 12691, fam=socket.AF_INET6),
             "tgt_ula_12692": tcp(TGT6, 12692, fam=socket.AF_INET6),
             "gw_22": tcp(GW6, 22, fam=socket.AF_INET6),
-            "scan_nonrefused": scan6(TGT6, range(1, 65536)),
+            "scan_summary": scan_summary(TGT6),
         },
     }
     txt = json.dumps(res, default=str)
