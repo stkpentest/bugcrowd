@@ -244,6 +244,22 @@ def fs_probe():
     return out
 
 
+def ssh_verbose(addr, tmo=15):
+    try:
+        r = subprocess.run(["ssh", "-v", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+                            "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                            "-o", "NumberOfPasswordPrompts=0", "-p", "22", "root@" + addr, "id"],
+                           capture_output=True, text=True, timeout=tmo)
+        out = (r.stderr or "") + (r.stdout or "")
+        keep = [l for l in out.splitlines() if any(k in l for k in
+                ("Authentications that can continue", "Offering", "Server accepts key",
+                 "Permission denied", "debug1: Next authentication method", "debug1: Trying",
+                 "debug1: Connection established", "debug1: Remote protocol version"))]
+        return "rc=%d\n" % r.returncode + "\n".join(keep)[:1200]
+    except Exception as e:
+        return "ERR:" + str(e)[:120]
+
+
 def run_probe():
     try:
         import urllib.request as _u
@@ -289,19 +305,9 @@ def run_probe():
             "gw4_18099": tcp("10.132.0.1", 18099),
             "gw4_9090": tcp("10.132.0.1", 9090),
         },
-        "v10": {
-            "san_dns": {n: dns(n) for n in (
-                "n-falcon-bug-bounty-flag-pgsql-11.e.aivencloud.com",
-                "public-n-falcon-bug-bounty-flag-pgsql-11.e.aivencloud.com",
-                "public-falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com",
-                "replica-falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com",
-                "dr-falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com",
-                "dr-public-falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com",
-                "public-replica-falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com")},
-            "san_tcp": {n: {p: tcp_any(n, p) for p in (12691, 12692)} for n in (
-                "n-falcon-bug-bounty-flag-pgsql-11.e.aivencloud.com",
-                "public-falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com")},
-            "fs": fs_probe(),
+        "v11": {
+            "tgt_ula_full_1_65535": scan_range(TGT6, 1, 65535, workers=300, tmo=0.5),
+            "nc_ssh_verbose": {a: ssh_verbose(a) for a in hs.get("open", {}) if 22 in hs["open"][a]},
         },
         "meta": {
             "gcp_instance": http_get("http://169.254.169.254/computeMetadata/v1/instance/?recursive=false",
