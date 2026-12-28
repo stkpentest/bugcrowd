@@ -95,7 +95,7 @@ def scan_summary(addr, workers=64, tmo=1.5):
                 return p, "TO"
             return p, m[:30]
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        for p, st in ex.map(one, range(1, 65536), chunksize=128):
+        for p, st in ex.map(one, [22,80,443,5432,12691,12692,20294,20295,8080,8443,9000,18099,9092,6379,27017,11211,9200,5601,3000], chunksize=8):
             c[st] += 1
             if st == "OPEN":
                 opens.append(p)
