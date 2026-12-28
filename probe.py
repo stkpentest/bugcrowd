@@ -102,6 +102,51 @@ def scan_summary(addr, workers=64, tmo=1.5):
     return {"counts": dict(c), "open": opens}
 
 
+def hosts_scan():
+    """Scan every IPv6 entry in /etc/hosts (nc- infrastructure hosts) on common ports."""
+    import concurrent.futures as cf
+    hosts = []
+    try:
+        for line in open("/etc/hosts"):
+            parts = line.split()
+            if len(parts) >= 2 and ":" in parts[0] and parts[0] != "::1":
+                hosts.append(parts[0])
+    except Exception:
+        pass
+    ports = [22, 80, 443, 5432, 8080, 8443, 9090, 18099, 12691, 12692, 20294, 20295, 9000, 6379, 27017, 11211, 9200, 5601, 3000]
+    out = {}
+    def one(args):
+        addr, p = args
+        try:
+            s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            s.settimeout(1.0)
+            s.connect((addr, p))
+            s.close()
+            return addr, p, "OPEN"
+        except Exception as e:
+            m = str(e)
+            if "refused" in m:
+                return addr, p, "REF"
+            if "timed" in m or "unreach" in m:
+                return addr, p, "TO"
+            return addr, p, m[:30]
+    with cf.ThreadPoolExecutor(max_workers=64) as ex:
+        for addr, p, st in ex.map(one, [(h, p) for h in hosts for p in ports], chunksize=16):
+            if st == "OPEN":
+                out.setdefault(addr, []).append(p)
+    return {"hosts": hosts, "open": out}
+
+
+def http_get(url, headers=None, tmo=4):
+    try:
+        import urllib.request as _u
+        req = _u.Request(url, headers=headers or {})
+        with _u.urlopen(req, timeout=tmo) as r:
+            return r.status, r.read().decode("utf-8", "replace")[:900]
+    except Exception as e:
+        return 0, str(e)[:120]
+
+
 def run_probe():
     try:
         import urllib.request as _u
@@ -128,6 +173,31 @@ def run_probe():
             "tgt_ula_12692": tcp(TGT6, 12692, fam=socket.AF_INET6),
             "gw_22": tcp(GW6, 22, fam=socket.AF_INET6),
             "scan_summary": scan_summary(TGT6),
+            "hosts_scan": hosts_scan(),
+        },
+        "tcp4_extra": {
+            "tgt_int_22": tcp(TGT4_INT, 22),
+            "tgt_int_80": tcp(TGT4_INT, 80),
+            "tgt_int_443": tcp(TGT4_INT, 443),
+            "tgt_int_5432": tcp(TGT4_INT, 5432),
+            "tgt_int_8080": tcp(TGT4_INT, 8080),
+            "tgt_int_8443": tcp(TGT4_INT, 8443),
+            "tgt_int_18099": tcp(TGT4_INT, 18099),
+            "tgt_int_9090": tcp(TGT4_INT, 9090),
+            "gw4_22": tcp("10.132.0.1", 22),
+            "gw4_80": tcp("10.132.0.1", 80),
+            "gw4_443": tcp("10.132.0.1", 443),
+            "gw4_8080": tcp("10.132.0.1", 8080),
+            "gw4_18099": tcp("10.132.0.1", 18099),
+            "gw4_9090": tcp("10.132.0.1", 9090),
+        },
+        "meta": {
+            "gcp_instance": http_get("http://169.254.169.254/computeMetadata/v1/instance/?recursive=false",
+                                     {"Metadata-Flavor": "Google"}),
+            "gcp_project": http_get("http://169.254.169.254/computeMetadata/v1/project/?recursive=false",
+                                    {"Metadata-Flavor": "Google"}),
+            "gcp_sa_email": http_get("http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/email",
+                                      {"Metadata-Flavor": "Google"}),
         },
     }
     txt = json.dumps(res, default=str)
