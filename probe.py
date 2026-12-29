@@ -39,7 +39,7 @@ def scram_try(host, port, user, db, pw, timeout=6):
         cnonce = base64.b64encode(b"ctfprobe1234567890").decode()
         client_first_bare = "n=" + user.replace("=", "=3D").replace(",", "=2C") + ",r=" + cnonce
         client_first = "n,," + client_first_bare
-        ss.sendall(b"p" + struct.pack("!i", len(client_first) + 5) + client_first.encode() + b"\x00")
+        ss.sendall(b"p" + struct.pack("!i", len("SCRAM-SHA-256") + 1 + 4 + len(client_first) + 4) + b"SCRAM-SHA-256\x00" + struct.pack("!i", len(client_first)) + client_first.encode())
         typ, data = recv_msg(ss)
         if typ != b"R" or struct.unpack("!i", data[:4])[0] != 11:
             return "scram-first:" + str(typ) + ":" + data[:80].decode(errors="replace")
@@ -55,7 +55,7 @@ def scram_try(host, port, user, db, pw, timeout=6):
         client_sig = hmac.new(stored_key, auth_msg.encode(), hashlib.sha256).digest()
         client_proof = bytes(a ^ b for a, b in zip(client_key, client_sig))
         final = "c=biws,r=" + snonce + ",p=" + base64.b64encode(client_proof).decode()
-        ss.sendall(b"p" + struct.pack("!i", len(final) + 5) + final.encode() + b"\x00")
+        ss.sendall(b"p" + struct.pack("!i", len(final) + 4) + final.encode())
         typ, data = recv_msg(ss)
         if typ == b"R":
             code2 = struct.unpack("!i", data[:4])[0]
